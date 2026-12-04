@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 import time
 from typing import Any, Literal, TypeGuard, cast
 
@@ -113,12 +114,18 @@ def _is_encrypted_envelope(item: object) -> TypeGuard[EncryptedEnvelope]:
     )
 
 
+# cryptography < 51 decoded Fernet tokens with base64.urlsafe_b64decode, which skips
+# bytes outside the base64 alphabets. cryptography 51 rejects them, so drop them here
+# to read stored tokens the same way with either version.
+_NON_TOKEN_BYTES = re.compile(rb"[^A-Za-z0-9+/_=-]")
+
+
 def _token_bytes(payload: str) -> bytes:
     try:
-        return payload.encode("utf-8")
+        token = payload.encode("utf-8")
     except UnicodeEncodeError:
-        pass
-    raise InvalidToken
+        raise InvalidToken from None
+    return _NON_TOKEN_BYTES.sub(b"", token)
 
 
 class EncryptedSession(SessionABC):
@@ -328,7 +335,8 @@ class EncryptedSession(SessionABC):
         else:
             payload = dict(item)
 
-        token = self.cipher.encrypt(_to_json_bytes(payload)).decode("utf-8")
+        now = int(time.time())
+        token = self.cipher.encrypt_at_time(_to_json_bytes(payload), now).decode("utf-8")
         return {"__enc__": 1, "v": self._ver, "kid": self._kid, "payload": token}
 
     def _unwrap(self, item: TResponseInputItem | EncryptedEnvelope) -> TResponseInputItem | None:
@@ -337,7 +345,7 @@ class EncryptedSession(SessionABC):
 
         try:
             token = _token_bytes(item["payload"])
-            plaintext = self.cipher.decrypt(token, ttl=self.ttl)
+            plaintext = self.cipher.decrypt_at_time(token, self.ttl, int(time.time()))
             return cast(TResponseInputItem, _from_json_bytes(plaintext))
         except (InvalidToken, KeyError, UnicodeDecodeError, json.JSONDecodeError):
             return None

@@ -57,6 +57,20 @@ def encryption_key() -> str:
     return str(Fernet.generate_key().decode("utf-8"))
 
 
+class _CipherOverride:
+    """Wrap a Fernet to replace some of its methods.
+
+    cryptography 51 implements Fernet in Rust, so its attributes are read-only.
+    """
+
+    def __init__(self, cipher: Fernet, **overrides: Any) -> None:
+        self._cipher = cipher
+        self.__dict__.update(overrides)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._cipher, name)
+
+
 @pytest.fixture
 def set_fernet_time(monkeypatch):
     """Freeze Fernet TTL checks so expiration tests avoid real waiting."""
@@ -66,7 +80,7 @@ def set_fernet_time(monkeypatch):
         nonlocal current_time
         current_time = value
 
-    monkeypatch.setattr("cryptography.fernet.time.time", lambda: current_time)
+    monkeypatch.setattr("time.time", lambda: current_time)
     return _set_time
 
 
@@ -1100,7 +1114,9 @@ async def test_encrypted_pop_authentication_is_atomic_with_concurrent_mutations(
         else:
             await writer.clear_session()
 
-    monkeypatch.setattr(wrong.cipher, "extract_timestamp", paused_authenticate)
+    monkeypatch.setattr(
+        wrong, "cipher", _CipherOverride(wrong.cipher, extract_timestamp=paused_authenticate)
+    )
     tasks: list[asyncio.Task[Any]] = []
     try:
         await correct.add_items([saved])
@@ -1168,7 +1184,9 @@ async def test_encrypted_pop_cancellation_waits_for_authentication_rollback(
         assert release.wait(timeout=10)
         return authenticate(token)
 
-    monkeypatch.setattr(wrong.cipher, "extract_timestamp", paused_authenticate)
+    monkeypatch.setattr(
+        wrong, "cipher", _CipherOverride(wrong.cipher, extract_timestamp=paused_authenticate)
+    )
     pop = None
     try:
         saved: TResponseInputItem = {"role": "user", "content": "saved"}

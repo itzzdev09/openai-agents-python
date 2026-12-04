@@ -556,7 +556,7 @@ async def test_automatic_compaction_does_not_reload_unbounded_hidden_history(
         pytest.importorskip("cryptography")
         from agents.extensions.memory.encrypt_session import EncryptedSession
 
-        monkeypatch.setattr("cryptography.fernet.time.time", lambda: clock[0])
+        monkeypatch.setattr("time.time", lambda: clock[0])
         if encryption == "outer":
             session = EncryptedSession(
                 "bounded", session, encryption_key="synthetic-test-key", ttl=10
@@ -714,7 +714,7 @@ async def test_manual_compaction_refreshes_expired_encrypted_history(
     from agents.extensions.memory.encrypt_session import EncryptedSession
 
     clock = [1000]
-    monkeypatch.setattr("cryptography.fernet.time.time", lambda: clock[0])
+    monkeypatch.setattr("time.time", lambda: clock[0])
     backend = SQLiteSession("manual-expiry")
     client = MagicMock()
     # Echo the request so stale input would also be written back with a fresh TTL.
@@ -773,7 +773,7 @@ async def test_automatic_compaction_recovers_after_encrypted_history_expires(
     from agents.extensions.memory.encrypt_session import EncryptedSession
 
     clock = [1000]
-    monkeypatch.setattr("cryptography.fernet.time.time", lambda: clock[0])
+    monkeypatch.setattr("time.time", lambda: clock[0])
     backend = SQLiteSession("expiry", session_settings={"limit": 20} if limited_default else None)
     client = MagicMock()
     client.responses.compact = AsyncMock(return_value=SimpleNamespace(output=[]))
@@ -818,7 +818,7 @@ async def test_expired_read_overhead_does_not_authorize_hidden_history(
     from agents.extensions.memory.encrypt_session import EncryptedSession
 
     clock = [1000]
-    monkeypatch.setattr("cryptography.fernet.time.time", lambda: clock[0])
+    monkeypatch.setattr("time.time", lambda: clock[0])
     backend = SQLiteSession("expiry-hidden", session_settings={"limit": 1})
     client = MagicMock()
     client.responses.compact = AsyncMock(return_value=SimpleNamespace(output=[]))

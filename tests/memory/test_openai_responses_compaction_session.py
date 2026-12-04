@@ -206,7 +206,7 @@ class TestOpenAIResponsesCompactionSession:
         from agents.extensions.memory.encrypt_session import EncryptedSession
 
         clock = [1000]
-        monkeypatch.setattr("cryptography.fernet.time.time", lambda: clock[0])
+        monkeypatch.setattr("time.time", lambda: clock[0])
         backend = SQLiteSession("ttl-rollback", tmp_path / "history.db")
         encrypted = EncryptedSession("ttl-rollback", backend, "synthetic-key", ttl=10)
         live_item: TResponseInputItem = {"role": "user", "content": "still live"}

@@ -45,7 +45,7 @@ async def test_expired_prefix_does_not_block_full_live_window(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     clock = [1000]
-    monkeypatch.setattr("cryptography.fernet.time.time", lambda: clock[0])
+    monkeypatch.setattr("time.time", lambda: clock[0])
     client = MagicMock()
     client.responses.compact = AsyncMock(return_value=SimpleNamespace(output=[]))
     session: SessionABC
@@ -269,7 +269,7 @@ async def test_failed_encrypted_suffix_transaction_preserves_original_tokens(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     clock = [1000]
-    monkeypatch.setattr("cryptography.fernet.time.time", lambda: clock[0])
+    monkeypatch.setattr("time.time", lambda: clock[0])
     client = MagicMock()
     session: SessionABC
     if outer:
@@ -326,7 +326,7 @@ async def test_repeated_ttl_bursts_do_not_accumulate_expired_rows(
     backend: SQLiteSession | AsyncSQLiteSession, outer: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     clock = [1000]
-    monkeypatch.setattr("cryptography.fernet.time.time", lambda: clock[0])
+    monkeypatch.setattr("time.time", lambda: clock[0])
     client = MagicMock()
     client.responses.compact = AsyncMock(return_value=SimpleNamespace(output=[]))
     session: SessionABC
@@ -364,7 +364,7 @@ async def test_prefix_cleanup_stops_before_retained_history(
     backend: SQLiteSession | AsyncSQLiteSession, untrusted: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     clock = [1000]
-    monkeypatch.setattr("cryptography.fernet.time.time", lambda: clock[0])
+    monkeypatch.setattr("time.time", lambda: clock[0])
     encrypted = EncryptedSession("suffix", backend, encryption_key="synthetic-key", ttl=10)
     await encrypted.add_items([{"role": "user", "content": "expired"}] * 40)
     retained: list[TResponseInputItem] = []

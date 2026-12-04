@@ -123,7 +123,7 @@ async def test_encrypted_prefix_cleanup_is_atomic(
     backend, monkeypatch, outer, reject_insert
 ) -> None:
     now = [1000]
-    monkeypatch.setattr("cryptography.fernet.time.time", lambda: now[0])
+    monkeypatch.setattr("time.time", lambda: now[0])
     client = MagicMock()
     summary = {"type": "compaction", "id": "cmp", "encrypted_content": "synthetic-summary"}
     client.responses.compact = AsyncMock(return_value=SimpleNamespace(output=[summary]))
@@ -286,7 +286,7 @@ async def test_compaction_with_engine_managed_sqlite_begin(backend) -> None:
 
 async def test_encrypted_unknown_row_is_retained(backend, monkeypatch) -> None:
     now = [1000]
-    monkeypatch.setattr("cryptography.fernet.time.time", lambda: now[0])
+    monkeypatch.setattr("time.time", lambda: now[0])
     encrypted = EncryptedSession("bounded", backend, encryption_key="synthetic-key", ttl=10)
     wrong_key = EncryptedSession("bounded", backend, encryption_key="other-synthetic-key", ttl=10)
     await encrypted.add_items([{"role": "user", "content": "expired"}] * 40)
