@@ -5,6 +5,7 @@ import json
 import sqlite3
 import tempfile
 import threading
+from collections.abc import Callable
 from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
@@ -185,6 +186,90 @@ async def test_encrypted_session_preserves_authenticatable_non_ascii_token(tmp_p
             assert await correct.pop_item() == second
             assert await correct.get_items() == [first]
             assert observer.execute(select_rows).fetchall() == rows[:1]
+    finally:
+        backend.close()
+
+
+async def _rewrite_latest_token(backend: SQLiteSession, edit: Callable[[str], str]) -> None:
+    envelope = cast(dict[str, Any], await backend.pop_item())
+    envelope["payload"] = edit(envelope["payload"])
+    await backend.add_items([cast(TResponseInputItem, envelope)])
+
+
+# Stored tokens that cryptography < 51 still authenticated, because it decoded them
+# with base64.urlsafe_b64decode. Generated data only: no real key or history.
+_LEGACY_READABLE_TOKEN_EDITS: dict[str, Callable[[str], str]] = {
+    "extra_padding": lambda token: token + "====",
+    "byte_order_mark": lambda token: "﻿" + token,
+    "line_breaks": lambda token: token[:20] + "\n" + token[20:] + "\r\n",
+    "non_alphabet_bytes": lambda token: "!" + token[:30] + " " + token[30:] + "~",
+}
+
+# Stored tokens that never authenticated, with any cryptography version.
+_INVALID_TOKEN_EDITS: dict[str, Callable[[str], str]] = {
+    "truncated": lambda token: token[:-4],
+    "padding_inside": lambda token: token[:30] + "==" + token[30:],
+    "changed_byte": lambda token: token[:40] + ("B" if token[40] == "A" else "A") + token[41:],
+    "empty": lambda token: "",
+}
+
+
+@pytest.mark.parametrize(
+    "edit",
+    list(_LEGACY_READABLE_TOKEN_EDITS.values()),
+    ids=list(_LEGACY_READABLE_TOKEN_EDITS),
+)
+async def test_encrypted_session_reads_tokens_stored_before_cryptography_51(
+    tmp_path: Path, edit: Callable[[str], str]
+) -> None:
+    db = tmp_path / "history.db"
+    backend = SQLiteSession("upgrade", db)
+    correct = EncryptedSession(backend.session_id, backend, "correct")
+    wrong = EncryptedSession(backend.session_id, backend, "wrong")
+    first: TResponseInputItem = {"role": "user", "content": "first"}
+    second: TResponseInputItem = {"role": "assistant", "content": "second"}
+    try:
+        await correct.add_items([first, second])
+        await _rewrite_latest_token(backend, edit)
+        with closing(sqlite3.connect(db)) as observer:
+            select_rows = "SELECT * FROM agent_messages ORDER BY id"
+            rows = observer.execute(select_rows).fetchall()
+            assert await correct.get_items() == [first, second]
+            assert await wrong.get_items() == []
+            with pytest.raises(InvalidToken):
+                await wrong.pop_item()
+            assert observer.execute(select_rows).fetchall() == rows
+            assert await correct.pop_item() == second
+            assert observer.execute(select_rows).fetchall() == rows[:1]
+    finally:
+        backend.close()
+
+
+@pytest.mark.parametrize(
+    "edit",
+    list(_INVALID_TOKEN_EDITS.values()),
+    ids=list(_INVALID_TOKEN_EDITS),
+)
+async def test_encrypted_session_invalid_token_leaves_stored_row_intact(
+    tmp_path: Path, edit: Callable[[str], str]
+) -> None:
+    db = tmp_path / "history.db"
+    backend = SQLiteSession("invalid", db)
+    correct = EncryptedSession(backend.session_id, backend, "correct")
+    wrong = EncryptedSession(backend.session_id, backend, "wrong")
+    first: TResponseInputItem = {"role": "user", "content": "first"}
+    second: TResponseInputItem = {"role": "assistant", "content": "second"}
+    try:
+        await correct.add_items([first, second])
+        await _rewrite_latest_token(backend, edit)
+        with closing(sqlite3.connect(db)) as observer:
+            select_rows = "SELECT * FROM agent_messages ORDER BY id"
+            rows = observer.execute(select_rows).fetchall()
+            assert await correct.get_items() == [first]
+            for session in (correct, wrong):
+                with pytest.raises(InvalidToken):
+                    await session.pop_item()
+                assert observer.execute(select_rows).fetchall() == rows
     finally:
         backend.close()
 

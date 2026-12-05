@@ -34,8 +34,8 @@ Usage::
 from __future__ import annotations
 
 import base64
+import binascii
 import json
-import re
 import time
 from typing import Any, Literal, TypeGuard, cast
 
@@ -114,18 +114,16 @@ def _is_encrypted_envelope(item: object) -> TypeGuard[EncryptedEnvelope]:
     )
 
 
-# cryptography < 51 decoded Fernet tokens with base64.urlsafe_b64decode, which skips
-# bytes outside the base64 alphabets. cryptography 51 rejects them, so drop them here
-# to read stored tokens the same way with either version.
-_NON_TOKEN_BYTES = re.compile(rb"[^A-Za-z0-9+/_=-]")
-
-
 def _token_bytes(payload: str) -> bytes:
+    # cryptography < 51 decoded Fernet tokens with base64.urlsafe_b64decode, which
+    # ignores bytes outside the base64 alphabets and data after the padding.
+    # cryptography 51 decodes strictly, so decode leniently here and pass Fernet the
+    # canonical encoding of the same bytes. Stored tokens then authenticate exactly
+    # as before; the HMAC still covers the decoded bytes.
     try:
-        token = payload.encode("utf-8")
-    except UnicodeEncodeError:
+        return base64.urlsafe_b64encode(base64.urlsafe_b64decode(payload.encode("utf-8")))
+    except (UnicodeEncodeError, binascii.Error, ValueError):
         raise InvalidToken from None
-    return _NON_TOKEN_BYTES.sub(b"", token)
 
 
 class EncryptedSession(SessionABC):
